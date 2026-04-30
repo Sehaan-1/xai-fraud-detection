@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Real-Time XAI Fraud Detection — Analyst Console powered by XGBoost + SHAP">
+  <title>XAI Fraud Detection Console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+
+  <!-- TOP NAV -->
+  <nav class="topnav">
+    <div class="nav-brand">
+      <div class="nav-icon" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+        </svg>
+      </div>
+      <div>
+        <span class="nav-title">FraudShield <span class="nav-version">XAI</span></span>
+        <span class="nav-sub">Analyst Console</span>
+      </div>
+    </div>
+
+    <div class="nav-center" aria-label="Navigation">
+      <a href="/ui" class="nav-link active">Predict</a>
+      <a href="/docs" class="nav-link">API Docs</a>
+      <a href="/metrics-ui" class="nav-link">Metrics</a>
+    </div>
+
+    <div id="healthBadge" class="health-badge" aria-live="polite">
+      <span class="health-dot"></span>
+      <span id="healthText">Connecting…</span>
+    </div>
+  </nav>
+
+  <main class="page-shell">
+
+    <!-- PAGE HEADER -->
+    <header class="page-header">
+      <div>
+        <p class="label-eyebrow">Real-Time Explainable AI</p>
+        <h1>Transaction Risk Analysis</h1>
+        <p class="page-desc">Submit a transaction to get an instant fraud score and SHAP-based explanation from your XGBoost model.</p>
+      </div>
+      <div class="header-chips">
+        <span class="chip" id="modelChip">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          Model loading…
+        </span>
+        <span class="chip" id="thresholdChip">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="22" y1="12" x2="2" y2="12"/><polyline points="12 2 12 22"/></svg>
+          Threshold —
+        </span>
+      </div>
+    </header>
+
+    <!-- WORKSPACE GRID -->
+    <div class="workspace">
+
+      <!-- ===== LEFT: FORM ===== -->
+      <form class="card form-card" id="transactionForm" novalidate>
+
+        <div class="card-header">
+          <div>
+            <p class="label-eyebrow">Step 1</p>
+            <h2 class="card-title">Transaction Details</h2>
+          </div>
+          <div class="sample-btns">
+            <button type="button" id="typicalSample" class="btn-ghost btn-sm">Typical</button>
+            <button type="button" id="riskSample" class="btn-ghost btn-sm btn-ghost--warn">High Risk</button>
+          </div>
+        </div>
+
+        <!-- AMOUNT + TYPE -->
+        <div class="form-section">
+          <p class="section-label">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+            Transaction
+          </p>
+          <div class="field-row cols-3">
+
+            <label class="field" for="transactionAmount">
+              <span class="field-label">Amount (USD)</span>
+              <div class="input-prefix-wrap">
+                <span class="input-prefix">$</span>
+                <input id="transactionAmount" name="transactionAmount" type="number" min="0" max="1000000" step="0.01" value="149.99" required>
+              </div>
+            </label>
+
+            <label class="field" for="transactionType">
+              <span class="field-label">Type</span>
+              <select id="transactionType" name="transactionType" required>
+                <option value="PURCHASE">Purchase</option>
+                <option value="REVERSAL">Reversal</option>
+                <option value="ADDRESS_VERIFICATION">Address Verification</option>
+              </select>
+            </label>
+
+            <label class="field" for="logTransactionAmount">
+              <span class="field-label">Log Amount</span>
+              <input id="logTransactionAmount" name="logTransactionAmount" type="number" step="0.000001" value="5.011568" readonly tabindex="-1">
+            </label>
+
+          </div>
+        </div>
+
+        <!-- POINT OF SALE -->
+        <div class="form-section">
+          <p class="section-label">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+            Point of Sale & Geography
+          </p>
+          <div class="field-row cols-4">
+
+            <label class="field" for="posEntryMode">
+              <span class="field-label">POS Entry</span>
+              <select id="posEntryMode" name="posEntryMode" required>
+                <option value="05">05 — Chip</option>
+                <option value="02">02 — Swipe</option>
+                <option value="09">09 — eComm</option>
+                <option value="80">80 — Fallback</option>
+              </select>
+            </label>
+
+            <label class="field" for="posConditionCode">
+              <span class="field-label">POS Condition</span>
+              <select id="posConditionCode" name="posConditionCode" required>
+                <option value="00">00 — Normal</option>
+                <option value="01">01 — Unattended</option>
+                <option value="08">08 — Mail Order</option>
+                <option value="99">99 — Other</option>
+              </select>
+            </label>
+
+            <label class="field" for="merchantCountryCode">
+              <span class="field-label">Merchant Country</span>
+              <select id="merchantCountryCode" name="merchantCountryCode" required>
+                <option value="US">🇺🇸 US</option>
+                <option value="CA">🇨🇦 CA</option>
+                <option value="GB">🇬🇧 GB</option>
+                <option value="MX">🇲🇽 MX</option>
+                <option value="RU">🇷🇺 RU</option>
+              </select>
+            </label>
+
+            <label class="field" for="acqCountry">
+              <span class="field-label">Acquirer Country</span>
+              <select id="acqCountry" name="acqCountry" required>
+                <option value="US">🇺🇸 US</option>
+                <option value="CA">🇨🇦 CA</option>
+                <option value="GB">🇬🇧 GB</option>
+                <option value="MX">🇲🇽 MX</option>
+                <option value="RU">🇷🇺 RU</option>
+              </select>
+            </label>
+
+          </div>
+        </div>
+
+        <!-- TIME -->
+        <div class="form-section">
+          <p class="section-label">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            Time Context
+          </p>
+          <div class="field-row cols-4">
+
+            <label class="field" for="transactionHour">
+              <span class="field-label">Hour (0–23)</span>
+              <input id="transactionHour" name="transactionHour" type="number" min="0" max="23" step="1" value="14" required>
+            </label>
+
+            <label class="field" for="transactionDayOfWeek">
+              <span class="field-label">Day of Week</span>
+              <select id="transactionDayOfWeek" name="transactionDayOfWeek" required>
+                <option value="0">Monday</option>
+                <option value="1">Tuesday</option>
+                <option value="2" selected>Wednesday</option>
+                <option value="3">Thursday</option>
+                <option value="4">Friday</option>
+                <option value="5">Saturday</option>
+                <option value="6">Sunday</option>
+              </select>
+            </label>
+
+            <label class="field" for="transactionMonth">
+              <span class="field-label">Month</span>
+              <input id="transactionMonth" name="transactionMonth" type="number" min="1" max="12" step="1" value="6" required>
+            </label>
+
+            <label class="field" for="transactionYear">
+              <span class="field-label">Year</span>
+              <input id="transactionYear" name="transactionYear" type="number" min="2000" max="2100" step="1" value="2024" required>
+            </label>
+
+          </div>
+
+          <div class="toggle-row">
+            <label class="toggle-chip" for="isWeekend">
+              <input id="isWeekend" name="isWeekend" type="checkbox">
+              <span class="toggle-label">Weekend</span>
+            </label>
+            <label class="toggle-chip" for="isLateNight">
+              <input id="isLateNight" name="isLateNight" type="checkbox">
+              <span class="toggle-label">Late Night (11pm–5am)</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- ACCOUNT + CARD -->
+        <div class="form-section">
+          <p class="section-label">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 7H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="2"/></svg>
+            Account & Card
+          </p>
+          <div class="field-row cols-3">
+
+            <label class="field" for="accountAgeDays">
+              <span class="field-label">Account Age (days)</span>
+              <input id="accountAgeDays" name="accountAgeDays" type="number" min="0" step="1" value="730" required>
+            </label>
+
+            <label class="field" for="daysSinceAddressChange">
+              <span class="field-label">Days Since Addr. Change</span>
+              <input id="daysSinceAddressChange" name="daysSinceAddressChange" type="number" min="0" step="1" value="365" required>
+            </label>
+
+            <label class="field" for="daysUntilExpiry">
+              <span class="field-label">Days Until Expiry</span>
+              <input id="daysUntilExpiry" name="daysUntilExpiry" type="number" step="1" value="540" required>
+            </label>
+
+          </div>
+
+          <div class="toggle-row">
+            <label class="toggle-chip" for="cvvMatch">
+              <input id="cvvMatch" name="cvvMatch" type="checkbox" checked>
+              <span class="toggle-label">CVV Match</span>
+            </label>
+            <label class="toggle-chip toggle-chip--danger" for="isCardExpired">
+              <input id="isCardExpired" name="isCardExpired" type="checkbox">
+              <span class="toggle-label">Card Expired</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- ACTIONS -->
+        <div class="form-actions">
+          <button type="reset" class="btn-ghost">Reset</button>
+          <button type="submit" class="btn-primary" id="submitButton">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <span>Analyze Transaction</span>
+          </button>
+        </div>
+
+      </form>
+
+      <!-- ===== RIGHT: RESULTS ===== -->
+      <aside class="results-col" aria-live="polite" aria-atomic="false">
+
+        <!-- VERDICT CARD -->
+        <div class="card verdict-card" id="verdictPanel">
+          <div class="verdict-stripe" id="verdictStripe"></div>
+          <div class="verdict-body">
+            <div>
+              <p class="label-eyebrow">Verdict</p>
+              <h2 class="verdict-label" id="verdictLabel">Awaiting Analysis</h2>
+            </div>
+            <span class="verdict-latency" id="latencyBadge">— ms</span>
+          </div>
+
+          <div class="score-section">
+            <div class="score-number" id="probabilityValue">—</div>
+            <div class="score-label">Fraud Probability</div>
+            <div class="score-track">
+              <div class="score-fill" id="probabilityFill"></div>
+              <div class="score-threshold-marker" id="thresholdMarker" style="display:none"></div>
+            </div>
+            <div class="score-meta">
+              <span id="thresholdValue">Threshold: —</span>
+              <span id="modelVersion">Model: —</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- DRIVERS CARD -->
+        <div class="card">
+          <div class="card-header compact">
+            <div>
+              <p class="label-eyebrow">Explainability</p>
+              <h2 class="card-title">SHAP Top Drivers</h2>
+            </div>
+            <span class="chip chip--sm" id="driverCount">0 drivers</span>
+          </div>
+          <div id="driversList" class="drivers-list empty-state">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.3"><path d="M3 3h18M3 9h18M3 15h18M3 21h18"/></svg>
+            <p>Run an analysis to see feature explanations</p>
+          </div>
+        </div>
+
+        <!-- JSON OUTPUT -->
+        <div class="card">
+          <div class="card-header compact">
+            <div>
+              <p class="label-eyebrow">Raw Response</p>
+              <h2 class="card-title">Prediction JSON</h2>
+            </div>
+            <button type="button" class="btn-ghost btn-sm" id="copyJsonBtn" title="Copy JSON">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              Copy
+            </button>
+          </div>
+          <pre class="json-output" id="jsonOutput">// Submit a transaction above to see the full API response.</pre>
+        </div>
+
+        <!-- ERROR / NOTICE -->
+        <div class="notice" id="notice" role="alert"></div>
+
+      </aside>
+    </div>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

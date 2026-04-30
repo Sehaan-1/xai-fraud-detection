@@ -1,0 +1,37 @@
+# docker-compose.yml
+# ============================================================
+# Local development stack for FraudShield XAI
+# Usage:
+#   docker compose up --build           # start fresh
+#   docker compose up                   # start with cached image
+#   docker compose down                 # stop and remove containers
+# ============================================================
+
+version: "3.9"
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime
+    image: xai-fraud-engine:dev
+    container_name: xai-fraud-engine
+    ports:
+      - "8000:8000"
+    volumes:
+      # Mount model artifacts as read-only — never bake into image
+      - ./app/models:/app/app/models:ro
+    environment:
+      - ENV=development
+      - PORT=8000
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/readyz"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
+    labels:
+      - "com.fraudshield.service=api"
+      - "com.fraudshield.version=1.0.0"

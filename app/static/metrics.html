@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>System Metrics - FraudShield Console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+  <style>
+    /* ── Metrics-specific overrides ── */
+    .metrics-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .kpi-card {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 22px 20px;
+    }
+
+    .kpi-icon {
+      display: grid;
+      place-items: center;
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+      background: var(--blue-soft);
+      color: var(--blue);
+      flex-shrink: 0;
+    }
+
+    .kpi-card.green .kpi-icon  { background: var(--green-soft); color: var(--green); }
+    .kpi-card.red   .kpi-icon  { background: var(--red-soft);   color: var(--red); }
+    .kpi-card.amber .kpi-icon  { background: var(--amber-soft); color: var(--amber); }
+
+    .kpi-label {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+    }
+
+    .kpi-value {
+      font-size: 2.6rem;
+      font-weight: 900;
+      line-height: 1;
+      letter-spacing: -0.03em;
+      color: var(--blue);
+      font-family: 'JetBrains Mono', monospace;
+      transition: color 0.3s;
+    }
+
+    .kpi-card.green .kpi-value { color: var(--green); }
+    .kpi-card.red   .kpi-value { color: var(--red); }
+    .kpi-card.amber .kpi-value { color: var(--amber); }
+    .kpi-card.plain .kpi-value { color: var(--ink); font-size: 1.5rem; }
+
+    .kpi-sub {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-muted);
+    }
+
+    /* ── Endpoint table ── */
+    .endpoint-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    .endpoint-table th {
+      padding: 10px 14px;
+      text-align: left;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .endpoint-table td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      color: var(--ink-2);
+      vertical-align: middle;
+    }
+
+    .endpoint-table tr:last-child td { border-bottom: none; }
+
+    .endpoint-table tr:hover td { background: rgba(255,255,255,0.02); }
+
+    .method-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .method-badge.post { background: rgba(59,130,246,0.15); color: #60a5fa; }
+    .method-badge.get  { background: rgba(34,197,94,0.12);  color: #4ade80; }
+
+    .count-pill {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    /* ── Raw log ── */
+    .raw-feed {
+      display: block;
+      padding: 16px 18px;
+      height: 320px;
+      overflow-y: auto;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px;
+      line-height: 1.7;
+      color: #7a90b8;
+      white-space: pre;
+      border-top: 1px solid var(--border);
+    }
+
+    .raw-feed .comment { color: #3d4f72; }
+    .raw-feed .metric-name { color: #60a5fa; }
+    .raw-feed .metric-val  { color: #a3e635; }
+
+    /* ── Refresh indicator ── */
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      animation: pulse 2s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- TOP NAV -->
+  <nav class="topnav">
+    <div class="nav-brand">
+      <div class="nav-icon" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+        </svg>
+      </div>
+      <div>
+        <span class="nav-title">FraudShield <span class="nav-version">XAI</span></span>
+        <span class="nav-sub">Analyst Console</span>
+      </div>
+    </div>
+
+    <div class="nav-center" aria-label="Navigation">
+      <a href="/ui" class="nav-link">Predict</a>
+      <a href="/docs" class="nav-link">API Docs</a>
+      <a href="/metrics-ui" class="nav-link active">Metrics</a>
+    </div>
+
+    <div id="healthBadge" class="health-badge">
+      <span class="health-dot"></span>
+      <span id="healthText">Connecting…</span>
+    </div>
+  </nav>
+
+  <main class="page-shell">
+
+    <!-- PAGE HEADER -->
+    <header class="page-header">
+      <div>
+        <p class="label-eyebrow">System Telemetry</p>
+        <h1>Real-Time Metrics</h1>
+        <p class="page-desc">Live request counts and performance data parsed directly from the Prometheus endpoint. Auto-refreshes every 5 seconds.</p>
+      </div>
+      <div class="header-chips">
+        <span class="chip">
+          <span class="pulse-dot"></span>
+          Live · refreshing every 5s
+        </span>
+        <span class="chip" id="lastUpdated">—</span>
+      </div>
+    </header>
+
+    <!-- KPI CARDS -->
+    <div class="metrics-kpi-grid">
+
+      <div class="card kpi-card">
+        <div class="kpi-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+          </svg>
+        </div>
+        <span class="kpi-label">Total HTTP Requests</span>
+        <span class="kpi-value" id="valTotal">—</span>
+        <span class="kpi-sub">All endpoints combined</span>
+      </div>
+
+      <div class="card kpi-card green">
+        <div class="kpi-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <polyline points="20 6 9 17 4 12"/>
+          </svg>
+        </div>
+        <span class="kpi-label">Successful Responses (2xx)</span>
+        <span class="kpi-value" id="val2xx">—</span>
+        <span class="kpi-sub">HTTP 200 OK responses</span>
+      </div>
+
+      <div class="card kpi-card red">
+        <div class="kpi-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+          </svg>
+        </div>
+        <span class="kpi-label">Client / Server Errors</span>
+        <span class="kpi-value" id="val4xx5xx">—</span>
+        <span class="kpi-sub">HTTP 4xx and 5xx combined</span>
+      </div>
+
+      <div class="card kpi-card amber plain">
+        <div class="kpi-icon" style="background:var(--amber-soft);color:var(--amber)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+          </svg>
+        </div>
+        <span class="kpi-label">Server Started</span>
+        <span class="kpi-value amber" id="valStartTime">—</span>
+        <span class="kpi-sub">Process start time (local)</span>
+      </div>
+
+    </div>
+
+    <!-- PER-ENDPOINT TABLE -->
+    <div class="card" style="margin-bottom:20px; overflow:hidden;">
+      <div class="card-header compact">
+        <div>
+          <p class="label-eyebrow">Breakdown</p>
+          <h2 class="card-title">Requests per Endpoint</h2>
+        </div>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="endpoint-table" id="endpointTable">
+          <thead>
+            <tr>
+              <th>Method</th>
+              <th>Handler / Path</th>
+              <th>Status</th>
+              <th style="text-align:right">Count</th>
+            </tr>
+          </thead>
+          <tbody id="endpointBody">
+            <tr><td colspan="4" style="text-align:center;padding:28px;color:var(--ink-muted);">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- RAW PROMETHEUS FEED -->
+    <div class="card" style="overflow:hidden;">
+      <div class="card-header compact">
+        <div>
+          <p class="label-eyebrow">Raw Exporter</p>
+          <h2 class="card-title">Prometheus Feed <code style="font-size:11px;color:var(--ink-muted)">/metrics</code></h2>
+        </div>
+        <button class="btn-ghost btn-sm" id="copyRawBtn">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+          </svg>
+          Copy
+        </button>
+      </div>
+      <pre class="raw-feed" id="rawFeed">Loading metrics…</pre>
+    </div>
+
+  </main>
+
+  <script>
+    "use strict";
+
+    const healthBadge  = document.getElementById("healthBadge");
+    const healthText   = document.getElementById("healthText");
+    const lastUpdated  = document.getElementById("lastUpdated");
+    const valTotal     = document.getElementById("valTotal");
+    const val2xx       = document.getElementById("val2xx");
+    const val4xx5xx    = document.getElementById("val4xx5xx");
+    const valStartTime = document.getElementById("valStartTime");
+    const endpointBody = document.getElementById("endpointBody");
+    const rawFeed      = document.getElementById("rawFeed");
+    const copyRawBtn   = document.getElementById("copyRawBtn");
+
+    // ── Parse Prometheus text format ──────────────────────────
+    function parsePrometheus(text) {
+      const lines = text.split("\n");
+      const result = {
+        requestsTotal: 0,
+        requests2xx: 0,
+        requests4xx5xx: 0,
+        startTime: null,
+        endpoints: {},
+      };
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("#")) continue;
+
+        // Match lines like:
+        //   http_requests_total{handler="/predict",method="POST",status_code="200"} 5.0
+        //   fastapi_requests_total{...} 3.0
+        const reqMatch = trimmed.match(
+          /^(?:http_requests_total|fastapi_requests_total)\{([^}]*)\}\s+([\d.e+]+)/
+        );
+
+        if (reqMatch) {
+          const labelsStr = reqMatch[1];
+          const count     = parseFloat(reqMatch[2]);
+          if (!count || isNaN(count)) continue;
+
+          // Extract individual labels
+          const getLabel = (name) => {
+            const m = labelsStr.match(new RegExp(`${name}="([^"]*)"`));
+            return m ? m[1] : "";
+          };
+
+          const handler    = getLabel("handler") || getLabel("path");
+          const method     = getLabel("method");
+          const statusCode = getLabel("status_code") || getLabel("status");
+
+          result.requestsTotal += count;
+
+          if (statusCode.startsWith("2")) result.requests2xx     += count;
+          if (statusCode.startsWith("4") || statusCode.startsWith("5")) result.requests4xx5xx += count;
+
+          // Group by method + handler + status
+          const key = `${method}||${handler}||${statusCode}`;
+          result.endpoints[key] = (result.endpoints[key] || 0) + count;
+        }
+
+        // Process start time
+        const startMatch = trimmed.match(/^process_start_time_seconds\s+([\d.e+]+)/);
+        if (startMatch) {
+          result.startTime = parseFloat(startMatch[1]);
+        }
+      }
+
+      return result;
+    }
+
+    // ── Syntax-highlight the raw feed ─────────────────────────
+    function highlightRaw(text) {
+      return text
+        .split("\n")
+        .map((line) => {
+          if (line.startsWith("#")) return `<span class="comment">${escapeHtml(line)}</span>`;
+          const m = line.match(/^([^\s{]+)(\{[^}]*\})?\s+([\d.e+NaI-]+.*)$/);
+          if (m) {
+            return `<span class="metric-name">${escapeHtml(m[1])}</span>${escapeHtml(m[2] || "")} <span class="metric-val">${escapeHtml(m[3])}</span>`;
+          }
+          return escapeHtml(line);
+        })
+        .join("\n");
+    }
+
+    function escapeHtml(str = "") {
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    // ── Render endpoint table ─────────────────────────────────
+    function renderTable(endpoints) {
+      const rows = Object.entries(endpoints)
+        .map(([key, count]) => {
+          const [method, handler, status] = key.split("||");
+          return { method, handler, status, count };
+        })
+        .sort((a, b) => b.count - a.count);
+
+      if (!rows.length) {
+        endpointBody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:28px;color:var(--ink-muted);">No request data yet</td></tr>`;
+        return;
+      }
+
+      endpointBody.innerHTML = rows.map(({ method, handler, status, count }) => {
+        const mClass = (method || "").toUpperCase() === "POST" ? "post" : "get";
+        const statusColor = status.startsWith("2") ? "var(--green)"
+                          : status.startsWith("4") ? "var(--amber)"
+                          : status.startsWith("5") ? "var(--red)"
+                          : "var(--ink-muted)";
+
+        return `
+          <tr>
+            <td><span class="method-badge ${mClass}">${escapeHtml(method.toUpperCase())}</span></td>
+            <td style="font-family:'JetBrains Mono',monospace;font-size:12px;">${escapeHtml(handler || "—")}</td>
+            <td><span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:${statusColor}">${escapeHtml(status)}</span></td>
+            <td style="text-align:right"><span class="count-pill">${Math.round(count)}</span></td>
+          </tr>`;
+      }).join("");
+    }
+
+    // ── Main fetch & refresh loop ─────────────────────────────
+    async function refresh() {
+      try {
+        // Fetch metrics and api-info in parallel
+        const [metricsRes, infoRes] = await Promise.all([
+          fetch("/metrics"),
+          fetch("/api-info"),
+        ]);
+
+        if (!metricsRes.ok) throw new Error(`HTTP ${metricsRes.status}`);
+        const text = await metricsRes.text();
+        const info = infoRes.ok ? await infoRes.json() : null;
+
+        // Raw feed with syntax highlighting
+        rawFeed.innerHTML = highlightRaw(text);
+
+        const data = parsePrometheus(text);
+
+        // KPI cards
+        valTotal.textContent  = Math.round(data.requestsTotal).toLocaleString();
+        val2xx.textContent    = Math.round(data.requests2xx).toLocaleString();
+        val4xx5xx.textContent = Math.round(data.requests4xx5xx).toLocaleString();
+
+        // Start time: prefer /api-info (always available), fall back to Prometheus
+        const startTs = info?.server_start_time ?? data.startTime;
+        if (startTs) {
+          const d = new Date(startTs * 1000);
+          valStartTime.textContent = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        } else {
+          valStartTime.textContent = "—";
+        }
+
+        renderTable(data.endpoints);
+
+        // Health badge
+        healthBadge.className  = "health-badge ready";
+        healthText.textContent = "API Ready";
+
+        // Timestamp chip
+        lastUpdated.textContent = `Updated ${new Date().toLocaleTimeString()}`;
+
+      } catch (err) {
+        rawFeed.textContent    = `Error fetching metrics: ${err.message}`;
+        healthBadge.className  = "health-badge offline";
+        healthText.textContent = "API Offline";
+        lastUpdated.textContent = `Failed at ${new Date().toLocaleTimeString()}`;
+      }
+    }
+
+    // ── Copy raw feed ─────────────────────────────────────────
+    copyRawBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(rawFeed.textContent);
+        copyRawBtn.textContent = "Copied!";
+        setTimeout(() => {
+          copyRawBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copy`;
+        }, 2000);
+      } catch {}
+    });
+
+    // ── Init ──────────────────────────────────────────────────
+    refresh();
+    setInterval(refresh, 5000);
+  </script>
+</body>
+</html>

@@ -1,0 +1,51 @@
+# .dockerignore
+# Keep the Docker build context minimal for faster builds
+
+# Python artifacts
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info
+dist/
+build/
+
+# Virtual environments
+.venv/
+venv/
+
+# Testing
+tests/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Jupyter / Training notebooks (not needed in container)
+*.ipynb
+.ipynb_checkpoints/
+
+# Data
+*.gz
+*.csv
+data/
+
+# CI/CD configs (not needed inside container)
+.github/
+.gitignore
+.dockerignore
+
+# Documentation
+README.md
+docs/
+
+# Secrets
+.env
+*.pem
+*.key
+
+# Model artifacts (mounted as volumes at runtime)
+app/models/*.joblib
+app/models/*.pkl
+app/models/*.json

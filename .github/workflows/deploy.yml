@@ -1,0 +1,349 @@
+# .github/workflows/deploy.yml
+# ==========================================================
+# CI/CD Pipeline: XAI Fraud Detection Engine
+# Trigger: Push to `main` branch
+#
+# Pipeline Stages:
+#   1. lint          → Code style checks (ruff)
+#   2. test          → Pytest suite
+#   3. build         → Docker image build & push to ECR
+#   4. deploy        → SSH deploy to AWS EC2
+# ==========================================================
+
+name: 🚀 CI/CD — XAI Fraud Detection Engine
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "*.md"
+      - "docs/**"
+      - ".gitignore"
+  pull_request:
+    branches:
+      - main
+
+# Cancel in-progress runs on the same branch (save CI minutes)
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # ── AWS Configuration ──────────────────────────────────
+  AWS_REGION: us-east-1
+  ECR_REPOSITORY: xai-fraud-engine
+  EC2_USER: ubuntu
+  CONTAINER_NAME: xai-fraud-engine
+  APP_PORT: 8000
+
+  # ── Python Configuration ────────────────────────────────
+  PYTHON_VERSION: "3.11"
+
+  # ── Image Tagging ───────────────────────────────────────
+  IMAGE_TAG: ${{ github.sha }}
+
+jobs:
+  # ──────────────────────────────────────────────────────────
+  # JOB 1: Lint
+  # ──────────────────────────────────────────────────────────
+  lint:
+    name: 🔍 Lint & Static Analysis
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Install linting tools
+        run: |
+          pip install --upgrade pip
+          pip install ruff==0.4.9 black==24.4.2
+
+      - name: Run Ruff (linter)
+        run: |
+          echo "🔍 Running Ruff linter..."
+          ruff check app/ tests/ --output-format=github
+        continue-on-error: false
+
+      - name: Run Black (formatter check — no changes allowed in CI)
+        run: |
+          echo "🎨 Checking code formatting with Black..."
+          black --check --diff app/ tests/
+
+  # ──────────────────────────────────────────────────────────
+  # JOB 2: Test
+  # ──────────────────────────────────────────────────────────
+  test:
+    name: 🧪 Run Test Suite
+    runs-on: ubuntu-latest
+    needs: lint
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-asyncio pytest-cov httpx
+
+      - name: Create dummy model artifacts for tests
+        # The test suite mocks the registry, but the models/ dir must exist
+        run: |
+          mkdir -p app/models
+          echo "Test placeholder — artifacts mocked in tests." > app/models/README.md
+
+      - name: Run test suite with coverage
+        run: |
+          echo "🧪 Running pytest..."
+          pytest tests/ \
+            --verbose \
+            --tb=short \
+            --cov=app \
+            --cov-report=term-missing \
+            --cov-report=xml:coverage.xml \
+            --cov-fail-under=70
+        env:
+          ENV: testing
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-report
+          path: coverage.xml
+          retention-days: 14
+
+  # ──────────────────────────────────────────────────────────
+  # JOB 3: Build & Push Docker Image to AWS ECR
+  # Only runs on push to main (not on PRs)
+  # ──────────────────────────────────────────────────────────
+  build-and-push:
+    name: 🐳 Build & Push Docker Image
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    outputs:
+      image-uri: ${{ steps.image-uri.outputs.uri }}
+      ecr-registry: ${{ steps.login-ecr.outputs.registry }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx (multi-platform + layer caching)
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push image to ECR
+        id: docker-build
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+          platforms: linux/amd64
+          tags: |
+            ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ env.IMAGE_TAG }}
+            ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            BUILD_DATE=${{ github.event.head_commit.timestamp }}
+            GIT_COMMIT=${{ github.sha }}
+
+      - name: Set image URI output
+        id: image-uri
+        run: |
+          echo "uri=${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ env.IMAGE_TAG }}" \
+            >> "$GITHUB_OUTPUT"
+
+      - name: Image security scan (Trivy)
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: "${{ steps.image-uri.outputs.uri }}"
+          format: "sarif"
+          output: "trivy-results.sarif"
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+        continue-on-error: true   # Don't block deploy on scan warnings
+
+      - name: Upload Trivy scan results
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: trivy-results.sarif
+        continue-on-error: true
+
+  # ──────────────────────────────────────────────────────────
+  # JOB 4: Deploy to AWS EC2
+  # ──────────────────────────────────────────────────────────
+  deploy:
+    name: 🚀 Deploy to AWS EC2
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    environment:
+      name: production
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (for pulling ECR image on EC2)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Deploy to EC2 via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ env.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+          port: 22
+          timeout: 120s
+          script: |
+            set -euo pipefail
+
+            echo "════════════════════════════════════════"
+            echo "🚀 XAI Engine Deployment — $(date)"
+            echo "   Image: ${{ needs.build-and-push.outputs.image-uri }}"
+            echo "════════════════════════════════════════"
+
+            # ── 1. Authenticate Docker to ECR ──────────────────
+            aws ecr get-login-password --region ${{ env.AWS_REGION }} \
+              | docker login --username AWS --password-stdin \
+                ${{ needs.build-and-push.outputs.ecr-registry }}
+            echo "✅ ECR authentication successful."
+
+            # ── 2. Pull the new image ───────────────────────────
+            docker pull ${{ needs.build-and-push.outputs.image-uri }}
+            echo "✅ Image pulled."
+
+            # ── 3. Graceful rolling restart ─────────────────────
+            # Stop and remove the old container (if running)
+            if docker ps -q --filter "name=${{ env.CONTAINER_NAME }}" | grep -q .; then
+              echo "🔄 Stopping existing container..."
+              docker stop ${{ env.CONTAINER_NAME }}
+              docker rm   ${{ env.CONTAINER_NAME }}
+              echo "✅ Old container removed."
+            fi
+
+            # ── 4. Start new container ──────────────────────────
+            docker run -d \
+              --name    ${{ env.CONTAINER_NAME }} \
+              --restart unless-stopped \
+              -p        ${{ env.APP_PORT }}:${{ env.APP_PORT }} \
+              -v        /opt/xai-engine/models:/app/app/models:ro \
+              -e        ENV=production \
+              -e        PORT=${{ env.APP_PORT }} \
+              --memory  "2g" \
+              --cpus    "1.5" \
+              --log-driver json-file \
+              --log-opt  max-size=50m \
+              --log-opt  max-file=5 \
+              ${{ needs.build-and-push.outputs.image-uri }}
+
+            echo "✅ New container started."
+
+            # ── 5. Health check ─────────────────────────────────
+            echo "⏳ Waiting for service to become healthy..."
+            sleep 15
+
+            for i in {1..6}; do
+              HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+                http://localhost:${{ env.APP_PORT }}/readyz || echo "000")
+              if [ "$HTTP_STATUS" = "200" ]; then
+                echo "✅ Service is healthy (attempt $i). HTTP $HTTP_STATUS"
+                break
+              fi
+              echo "   Attempt $i/6 — HTTP $HTTP_STATUS. Retrying in 10s..."
+              if [ $i -eq 6 ]; then
+                echo "❌ Health check failed after 6 attempts."
+                docker logs ${{ env.CONTAINER_NAME }} --tail 50
+                exit 1
+              fi
+              sleep 10
+            done
+
+            # ── 6. Cleanup old images ───────────────────────────
+            docker image prune -f --filter "label=description=XAI Fraud Detection Engine*"
+            echo "🧹 Old images cleaned up."
+
+            echo "════════════════════════════════════════"
+            echo "✅ DEPLOYMENT COMPLETE"
+            echo "   Endpoint: http://$(hostname -I | awk '{print $1}'):${{ env.APP_PORT }}"
+            echo "════════════════════════════════════════"
+
+      - name: Post-deployment smoke test
+        run: |
+          echo "🔥 Running post-deployment smoke test..."
+          sleep 5
+
+          # Verify the /health endpoint is reachable from the CI runner
+          # (Only works if EC2 security group allows inbound on port 8000 from GitHub Actions IPs)
+          HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+            http://${{ secrets.EC2_HOST }}:${{ env.APP_PORT }}/health || echo "000")
+
+          if [ "$HTTP_STATUS" = "200" ]; then
+            echo "✅ Smoke test PASSED — /health returned HTTP $HTTP_STATUS"
+          else
+            echo "⚠️  Smoke test returned HTTP $HTTP_STATUS (EC2 SG may block CI runner IPs)"
+            echo "   This is non-blocking. Verify manually: http://${{ secrets.EC2_HOST }}:${{ env.APP_PORT }}/health"
+          fi
+
+      - name: Notify deployment status (Slack)
+        if: always()
+        run: |
+          STATUS="${{ job.status }}"
+          COLOR=$([ "$STATUS" = "success" ] && echo "good" || echo "danger")
+          EMOJI=$([ "$STATUS" = "success" ] && echo "✅" || echo "❌")
+
+          # Send Slack webhook notification (if secret is configured)
+          if [ -n "${{ secrets.SLACK_WEBHOOK_URL }}" ]; then
+            curl -s -X POST "${{ secrets.SLACK_WEBHOOK_URL }}" \
+              -H "Content-Type: application/json" \
+              -d "{
+                \"attachments\": [{
+                  \"color\": \"$COLOR\",
+                  \"title\": \"$EMOJI XAI Engine Deployment — $STATUS\",
+                  \"fields\": [
+                    {\"title\": \"Branch\",  \"value\": \"${{ github.ref_name }}\",  \"short\": true},
+                    {\"title\": \"Commit\",  \"value\": \"${{ github.sha }}\",       \"short\": true},
+                    {\"title\": \"Actor\",   \"value\": \"${{ github.actor }}\",     \"short\": true},
+                    {\"title\": \"Image\",   \"value\": \"${{ needs.build-and-push.outputs.image-uri }}\", \"short\": false}
+                  ]
+                }]
+              }"
+            echo "📨 Slack notification sent."
+          else
+            echo "⚠️  SLACK_WEBHOOK_URL not configured. Skipping notification."
+          fi
